@@ -16,7 +16,7 @@ from ..models import SolarEstimate
 from ..providers import Provider, ProviderError
 from ..schemas import EstimateRequest, EstimateResponse
 from . import cache
-from .geocode import GeocodeError, build_query, normalise, parse_geocode_response
+from .geocode import GeocodeError, build_query, normalise, parse_geocode_response, pinned_location
 from .image_analysis import OVERLAY_LEGEND, analyze_rooftop_image, render_overlay
 from .solar import calculate_solar_estimate
 
@@ -36,11 +36,17 @@ def run_estimate(request: EstimateRequest, db: Session, provider: Provider,
     report = progress or (lambda step, detail: None)
     calls = {"geocode": 0, "satellite_image": 0}
 
-    # 1. Address -> location (cached per normalised query)
+    # 1. Address -> location (cached per normalised query). A pinned location
+    #    from the user wins: Indian addresses often geocode only to an area.
     query = build_query(request.address)
     key = normalise(query)
-    location = cache.get_geocode(db, key)
-    if location is not None:
+    if request.latitude is not None:
+        report("geocode", "Using your pinned location")
+        try:
+            location = pinned_location(request.latitude, request.longitude)
+        except GeocodeError as e:
+            raise EstimateError(e.status_code, str(e))
+    elif (location := cache.get_geocode(db, key)) is not None:
         report("geocode", "Address from cache")
     else:
         report("geocode", f"Looking up address ({provider.name})")

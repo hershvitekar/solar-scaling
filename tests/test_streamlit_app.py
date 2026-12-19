@@ -65,3 +65,24 @@ def test_steps_are_reported():
     # first run fetches; later runs in the same process may be served from cache
     for phrase in ("locate", "satellite", "roof", "sizing", "done"):
         assert phrase in text, text
+
+
+def test_pinned_location_measures_roof_for_area_address():
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.run()
+    at.selectbox(key="address").set_value("Garkheda Parisar, Chhatrapati Sambhajinagar, Maharashtra, India")
+    at.number_input(key="monthly_bill").set_value(3000.0)
+    at.text_input(key="pin").set_value("https://www.google.com/maps/@19.87412,75.36385,20z")
+    at.button(key="estimate").click().run()
+    assert not at.exception, at.exception
+    assert len(at.get("image")) == 2
+    assert not any("matched only an area" in (getattr(i, "title", "") or "") for i in at.info)
+
+
+def test_unreadable_pin_shows_error():
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.run()
+    at.selectbox(key="address").set_value(CIDCO)
+    at.text_input(key="pin").set_value("my house")
+    at.button(key="estimate").click().run()
+    assert at.error and "exact roof location" in at.error[0].value

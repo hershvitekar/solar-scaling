@@ -8,6 +8,7 @@ SOLAR_API_URL (e.g. http://127.0.0.1:8000) to call a separate API instead
 import base64
 import json
 import os
+import re
 import time
 
 import requests
@@ -63,6 +64,22 @@ def warm_up() -> bool:
 def sample_addresses() -> list[str]:
     with open(FIXTURE_GEOCODES, encoding="utf-8") as f:
         return list(json.load(f).keys())
+
+
+PIN_RE = re.compile(r"(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)")
+PIN_HELP = ("In Google Maps, right-click your roof and click the numbers at the top of the menu to copy "
+            "them, then paste them here. A Google Maps link with @lat,lng in it works too.")
+
+
+def parse_pin(text: str | None) -> tuple[float, float] | None:
+    """'19.88290, 75.34068' (or a Maps link containing it) -> (lat, lng). Empty -> None."""
+    if not text or not text.strip():
+        return None
+    m = PIN_RE.search(text)
+    if not m:
+        raise ValueError("Couldn't read the exact roof location. Paste it as latitude, longitude, "
+                         "for example 19.88290, 75.34068.")
+    return float(m.group(1)), float(m.group(2))
 
 
 def call_api(body: dict, on_step) -> tuple[int, dict]:
@@ -222,6 +239,8 @@ with st.sidebar:
                                    key="address")
         else:
             address = st.text_input("Address", placeholder="House no., street, area", key="address")
+        pin = st.text_input("Exact roof location (optional)", placeholder="e.g. 19.88290, 75.34068", key="pin",
+                            help="Use this when the address only matches an area. " + PIN_HELP)
         monthly_bill = st.number_input("Monthly electricity bill (₹)", min_value=0.0, value=None, step=100.0,
                                        placeholder="e.g. 3000", key="monthly_bill",
                                        help="Leave empty if unknown: the roof sets the size.")
@@ -240,9 +259,17 @@ with st.sidebar:
 if submitted:
     body = {"address": address, "monthly_bill": monthly_bill, "property_type": property_type,
             "roof_area_sqft": roof_area, "include_subsidy": include_subsidy, "include_images": True}
+    try:
+        pinned = parse_pin(pin)
+    except ValueError as e:
+        pinned = e
     if not address:
         st.session_state.result, st.session_state.steps = (422, {"detail": "Enter an address."}), None
+    elif isinstance(pinned, ValueError):
+        st.session_state.result, st.session_state.steps = (422, {"detail": str(pinned)}), None
     else:
+        if pinned:
+            body["latitude"], body["longitude"] = pinned
         tracker = StepTracker()
         code, payload = call_api(body, tracker)
         if code != 200:
@@ -279,6 +306,10 @@ with st.container(border=True):
     st.markdown(res["explanation"])
     if res.get("formatted_address"):
         st.caption(f":material/location_on: {res['formatted_address']}")
+if res["location_precision"] == "approximate":
+    st.info(f"Google placed this at {res.get('formatted_address') or 'an area'}, not at your house, so the roof "
+            "was not measured. To measure it, paste your roof's location into **Exact roof location** and press "
+            "Estimate again. " + PIN_HELP, title="Address matched only an area", icon=":material/location_off:")
 if not res["feasible"]:
     st.warning("The usable roof looks too small for a 1 kW system.", icon=":material/roofing:")
 
@@ -353,8 +384,8 @@ with tab_roof:
                 "Ground resolution": f"{ia['meters_per_pixel']} m / pixel",
             }, border="horizontal", alt="Measurements taken from the satellite image")
     elif res["location_precision"] == "approximate":
-        st.info("Add a house or plot number, or enter the roof area.", title="Address matched only an area",
-                icon=":material/location_off:")
+        st.info("Paste your roof's location into **Exact roof location**, or enter the roof area.",
+                title="Address matched only an area", icon=":material/location_off:")
     else:
         st.info("No satellite image was available for this location.", icon=":material/image_not_supported:")
 

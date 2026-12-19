@@ -4,7 +4,8 @@ from typing import Optional
 
 from .. import config
 
-PRECISE_TYPES = {"ROOFTOP", "RANGE_INTERPOLATED"}
+PIN = "USER_PIN"  # coordinates the user gave for their roof
+PRECISE_TYPES = {"ROOFTOP", "RANGE_INTERPOLATED", PIN}
 
 
 class GeocodeError(Exception):
@@ -41,6 +42,13 @@ def normalise(query: str) -> str:
 def in_service_area(lat: float, lng: float) -> bool:
     b = config.CITY_BOUNDS
     return b["lat_min"] <= lat <= b["lat_max"] and b["lng_min"] <= lng <= b["lng_max"]
+
+
+def pinned_location(lat: float, lng: float) -> Location:
+    if not in_service_area(lat, lng):
+        raise GeocodeError(f"The pinned location ({lat:.5f}, {lng:.5f}) is outside Chhatrapati Sambhajinagar.", 422)
+    return Location(lat=lat, lng=lng, formatted_address=f"Pinned location {lat:.5f}, {lng:.5f}",
+                    location_type=PIN, partial_match=False)
 
 
 def parse_geocode_response(data: dict) -> Location:

@@ -67,6 +67,12 @@ obstructions, trees, shade ring).
  "roof_area_sqft": null, "include_subsidy": false, "include_images": false}
 ```
 
+Optional `latitude` and `longitude` (both or neither) pin the exact roof. Many Indian addresses
+geocode only to a neighbourhood or a nearby landmark, and then the roof is not measured. With a
+pin, geocoding is skipped and the satellite image is taken at the pin. In the UI this is the
+"Exact roof location" field: paste coordinates from Google Maps (right-click the roof, click the
+numbers) or a Maps link containing `@lat,lng`.
+
 The response includes `system_size_kw` {min, max}, `recommended_kw`, `size_limited_by`
 (bill / roof / residential_cap), `roof_area_m2` and `roof_area_source`, `cost`, `payback` (full cost), `subsidy` (only when on),
 `image_analysis`, `images` (base64 PNGs when `include_images` is true), `confidence` with `confidence_reasons`, an `explanation`, and `api_calls`

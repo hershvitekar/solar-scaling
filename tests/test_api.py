@@ -114,3 +114,26 @@ def test_images_returned_on_request_even_from_cache(client, provider):
 def test_no_images_for_area_level_address(client):
     j = post(client, address="Garkheda Parisar", monthly_bill=2500, include_images=True).json()
     assert j["images"] is None
+
+
+PIN = (19.87412, 75.36385)  # a fixture tile
+
+
+def test_pinned_location_skips_geocoding_and_measures_roof(client, provider):
+    r = post(client, address="H.No. 3, near Meraj Masjid, Nizamgunj Colony", monthly_bill=3500,
+             latitude=PIN[0], longitude=PIN[1])
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["location_precision"] == "precise" and j["image_used"]
+    assert provider.calls == {"geocode": 0, "satellite_image": 1}
+    assert (j["latitude"], j["longitude"]) == PIN
+
+
+def test_pinned_location_outside_city_is_rejected(client, provider):
+    r = post(client, address="anywhere", latitude=18.52, longitude=73.85)
+    assert r.status_code == 422 and "outside" in r.json()["detail"]
+    assert provider.calls == {"geocode": 0, "satellite_image": 0}
+
+
+def test_half_a_pin_is_rejected(client, provider):
+    assert post(client, address="anywhere", latitude=PIN[0]).status_code == 422

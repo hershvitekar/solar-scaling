@@ -1,6 +1,6 @@
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class EstimateRequest(BaseModel):
@@ -11,6 +11,15 @@ class EstimateRequest(BaseModel):
                                             description="Roof area (or your share of a terrace), if known")
     include_subsidy: Optional[bool] = Field(default=None, description="Show subsidy figures; default from subsidy config")
     include_images: bool = Field(default=False, description="Return the satellite tile and analysis overlay")
+    latitude: Optional[float] = Field(default=None, ge=-90, le=90,
+                                      description="Exact roof location; skips geocoding when given with longitude")
+    longitude: Optional[float] = Field(default=None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def _both_or_neither(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Give both latitude and longitude, or neither.")
+        return self
 
 
 class SystemSizeRange(BaseModel):
