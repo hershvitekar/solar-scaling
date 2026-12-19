@@ -1,97 +1,73 @@
-# Solar Rooftop Pre-Screening API (Production MVP)
+# Solar Rooftop Pre-Screening API
 
-A high-fidelity solar potential estimation engine designed for dense Indian urban environments like Chhatrapati Sambhajinagar. It uses a combination of geocoding, satellite image computer vision (CV), and generalized urban heuristics to provide realistic, conservative estimates.
+Estimates rooftop solar size, cost, PM Surya Ghar subsidy, savings and payback for an address in
+Chhatrapati Sambhajinagar, from a monthly electricity bill and property type.
 
-## 🔄 Logic Flow
+## How an estimate is made
 
 ```text
-[POST /estimate]
-       |
-       v
-[Address Geocoding] ----(Fail)----> [400 Bad Request]
-       |
-    (Success)
-       |
-[Nearby Cache Check] ---(Hit)-----> [Return Cached Result]
-       |
-    (Miss)
-       |
-[Satellite Image Fetch]
-       |
-[CV Analysis Layer] (Green Ratio + Edge Density)
-       |
-[Generalized Heuristic Model] (Smooth Scaling)
-       |
-[Financial Calculations]
-       |
-[Database Save]
-       |
-[Return Response]
+POST /estimate
+  1. Geocode the address (cached per address). Not found -> 400, outside the city -> 422,
+     no API key -> 503 (never a silent fake location).
+  2. If the geocode is a specific building (ROOFTOP / RANGE_INTERPOLATED), fetch the zoom-20
+     satellite tile (cached per point, reused only within 3 m) and measure:
+       roof outline -> roof area (m², from the tile's real ground resolution)
+       tanks/headrooms on the roof -> usable fraction
+       trees on / around the roof -> shading factor
+     Area-level geocodes ("Garkheda") skip the image: the tile centre is not the customer's roof.
+  3. Size = what the bill needs, capped by what the roof holds:
+       units/month = (bill - fixed charge) / effective tariff
+       need kW     = units x 12 / (1450 kWh/kWp/yr x shading)
+       roof kW     = roof m² x usable fraction / 10 m² per kW
+     Roof area comes from the image, else from `roof_area_sqft` if given, else a neighbourhood prior.
+  4. Cost Rs 55,000/kW, minus PM Surya Ghar subsidy for independent houses
+     (Rs 30,000/kW up to 2 kW + Rs 18,000 for the 3rd kW, max Rs 78,000). Payback on net cost.
+  5. Confidence reflects what the estimate rests on (measured roof, precise location, bill,
+     image). No image or an assumed roof never gives "high".
 ```
 
-## 🚀 Key Features
+The estimate is recomputed on every request, so bill, property type and roof area always count.
+Only the paid API calls are cached. All assumptions live in `app/config.py` and can be overridden by
+environment variables.
 
-- **Satellite CV Analysis**: 
-    - **Green Ratio**: Detects foliage to calculate shading penalties.
-    - **Edge Density**: Detects rooftop clutter (water tanks, staircases) and urban density to adjust usable area.
-- **Generalized Urban Model**: No hard thresholds. Uses continuous mathematical scaling to ensure smooth estimation across different neighborhoods.
-- **Lazy Mapping (Caching)**: Reuses nearby computations (50m radius) to optimize performance and reduce API costs.
-- **Financial Intelligence**: Tailored for India with ₹55k/kW cost, 1400 units/kW generation, and ₹8/unit electricity rate.
-- **Dynamic Explanations**: Provides human-readable reasoning for each estimate (e.g., mentioning dense surroundings or foliage).
+## Setup
 
-## 🛠️ Installation & Setup
-
-### 1. Prerequisites
-- Python 3.10+
-- Google Maps API Key (Geocoding + Static Maps enabled)
-
-### 2. Setup
 ```bash
-# Install dependencies
-pip install -r requirements.txt
-
-# Create .env file
-echo "GOOGLE_MAPS_API_KEY=your_key_here" > .env
-echo "DATABASE_URL=sqlite:///./solar_app.db" >> .env
+python3 -m venv venv
+./venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+cp .env.example .env   # then add your key
+./venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-### 3. Run
+`SOLAR_PROVIDER=fixture` runs fully offline on the test fixtures (no Google calls).
+
+## Request / response
+
+```json
+{"address": "Plot 12, N-4 CIDCO", "monthly_bill": 3500, "property_type": "independent", "roof_area_sqft": null}
+```
+
+The response includes `system_size_kw` {min, max}, `recommended_kw`, `size_limited_by`
+(bill / roof / residential_cap), `roof_area_m2` and `roof_area_source`, `cost`, `subsidy`,
+`net_cost`, `payback`, `confidence` with `confidence_reasons`, an `explanation`, and `api_calls`
+(paid calls made for this request).
+
+## Tests
+
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+./venv/bin/python -m pytest -q
 ```
 
-## 📝 API Usage
+Tests never call Google: a guard fails any real HTTP request. The fixtures in `tests/fixtures`
+were produced by a Claude subagent acting as the Geocoding and Static Maps APIs
+(`api_standin.json`: Google-format geocode responses including ZERO_RESULTS, partial matches and an
+out-of-city match, plus scene descriptions of each rooftop). `scripts/render_fixtures.py` renders the
+scenes into synthetic satellite tiles; `scripts/check_fixtures.py` compares the image analysis
+against the subagent's expected roof areas.
 
-### POST `/estimate`
-**Request:**
-```json
-{
-  "address": "Prozone Mall, Chhatrapati Sambhajinagar",
-  "monthly_bill": 3500,
-  "property_type": "independent"
-}
-```
+## Known limits
 
-**Response:**
-```json
-{
-  "latitude": 19.8768,
-  "longitude": 75.3720,
-  "system_size_kw": {
-    "min": 7.37,
-    "max": 9.06
-  },
-  "annual_savings": 97104.0,
-  "cost": 476850.0,
-  "payback": 4.91,
-  "confidence": "high",
-  "explanation": "Moderate rooftop conditions with balanced sunlight exposure.",
-  "source": "computed"
-}
-```
-
-## 🧠 Future Roadmap (Internal Notes)
-- **Alembic Migrations**: For production schema updates.
-- **Seasonal Solar Variation**: Adjust generation estimates by month.
-- **Sun-Angle Modeling**: Use building height approximations for precise shading.
-- **Rooftop Segmentation**: Use ML for precise pixel-level roof boundary detection.
+- Roof measurement is a colour-region heuristic. It works on clean synthetic tiles (within about
+  10%, 30% worst case) and has not yet been checked against real Google tiles.
+- Shading from taller neighbouring buildings cannot be seen in a top-down tile.
+- Tariff is a blended MSEDCL average, not the full slab calculation.

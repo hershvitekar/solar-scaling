@@ -1,0 +1,94 @@
+import pytest
+
+from app import config
+from app.main import app, provider_dependency
+from app.providers.google import GoogleProvider
+
+CIDCO = "Plot 12, N-4 CIDCO"
+
+
+def post(client, **body):
+    return client.post("/estimate", json=body)
+
+
+def test_precise_address_uses_image_and_is_high_confidence(client, provider):
+    r = post(client, address=CIDCO, monthly_bill=3500)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["location_precision"] == "precise"
+    assert j["image_used"] and j["roof_area_source"] == "image"
+    assert j["confidence"] == "high"
+    assert j["subsidy"] == 78000 and j["net_cost"] == j["cost"] - 78000
+    assert provider.calls == {"geocode": 1, "satellite_image": 1}
+
+
+def test_repeat_request_hits_cache_and_does_not_drift(client, provider):
+    first = post(client, address=CIDCO, monthly_bill=3500).json()
+    for _ in range(3):
+        again = post(client, address=CIDCO, monthly_bill=3500).json()
+    assert again["system_size_kw"] == first["system_size_kw"]
+    assert again["api_calls"] == {"geocode": 0, "satellite_image": 0}
+    assert provider.calls == {"geocode": 1, "satellite_image": 1}
+
+
+def test_cache_respects_bill_and_property_type(client, provider):
+    low = post(client, address=CIDCO, monthly_bill=1500).json()
+    high = post(client, address=CIDCO, monthly_bill=4500).json()
+    flat = post(client, address=CIDCO, monthly_bill=4500, property_type="apartment").json()
+    assert low["recommended_kw"] < high["recommended_kw"]
+    assert flat["recommended_kw"] < high["recommended_kw"]
+    assert flat["subsidy"] == 0
+    assert provider.calls == {"geocode": 1, "satellite_image": 1}
+
+
+def test_nearby_different_building_is_not_reused(client, provider):
+    post(client, address="Plot 12, N-4 CIDCO", monthly_bill=3000)
+    house7 = post(client, address="Bibi ka Maqbara Road House 7, Chhatrapati Sambhajinagar", monthly_bill=3000)
+    maqbara = post(client, address="Bibi Ka Maqbara, Chhatrapati Sambhajinagar", monthly_bill=3000)
+    assert house7.status_code == maqbara.status_code == 200
+    assert house7.json()["roof_area_m2"] == pytest.approx(99, rel=0.3)
+    # 17 m away, approximate geocode: no image reuse, falls back with low confidence
+    assert maqbara.json()["image_used"] is False
+    assert maqbara.json()["confidence"] == "low"
+
+
+def test_area_level_address_skips_image(client, provider):
+    j = post(client, address="Garkheda Parisar", monthly_bill=2500).json()
+    assert j["location_precision"] == "approximate"
+    assert j["image_used"] is False and j["roof_area_source"] == "area_prior"
+    assert j["confidence"] == "low"
+    assert provider.calls["satellite_image"] == 0
+
+
+def test_user_roof_area_lifts_confidence(client):
+    j = post(client, address="Garkheda Parisar", monthly_bill=2500, roof_area_sqft=700).json()
+    assert j["roof_area_source"] == "user"
+    assert j["roof_area_m2"] == pytest.approx(700 / 10.7639, abs=0.2)
+
+
+def test_unknown_address_is_400(client):
+    assert post(client, address="asdfqwerty nowhere", monthly_bill=2000).status_code == 400
+
+
+def test_out_of_city_match_is_rejected(client):
+    r = post(client, address="Baker Street", monthly_bill=2000)
+    assert r.status_code == 422 and "outside" in r.json()["detail"]
+
+
+def test_missing_image_is_not_high_confidence(client, provider, monkeypatch):
+    monkeypatch.setattr(provider, "satellite_image", lambda *a, **k: None)
+    j = post(client, address=CIDCO, monthly_bill=3500).json()
+    assert j["image_used"] is False
+    assert j["confidence"] != "high"
+
+
+def test_missing_api_key_is_an_error_not_a_fake_location(client):
+    app.dependency_overrides[provider_dependency] = lambda: GoogleProvider(None)
+    r = post(client, address="Anywhere 1", monthly_bill=2000)
+    assert r.status_code == 503
+    assert "GOOGLE_MAPS_API_KEY" in r.json()["detail"]
+
+
+def test_bad_input_rejected(client):
+    assert post(client, address="CIDCO", monthly_bill=-5).status_code == 422
+    assert post(client, address="CIDCO", property_type="villa").status_code == 422
