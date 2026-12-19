@@ -117,6 +117,11 @@ def step_state(detail: str) -> str:
     return "running"
 
 
+# Shortest time a step stays on "Running". Cache hits and fast failures finish in
+# milliseconds, which is too quick for anyone watching the demo to see.
+MIN_STEP_S = 0.4
+
+
 class StepTracker:
     """Row of step cards that update live while the estimate runs."""
 
@@ -139,6 +144,9 @@ class StepTracker:
 
     def finish_current(self, state: str = "done") -> None:
         if self.current and self.record[self.current]["state"] == "running":
+            elapsed = time.perf_counter() - self.started
+            if elapsed < MIN_STEP_S:
+                time.sleep(MIN_STEP_S - elapsed)
             self.record[self.current].update(state=state, ms=(time.perf_counter() - self.started) * 1000)
             self.draw(self.current)
         self.current = None
