@@ -54,10 +54,14 @@ def calculate_solar_estimate(
     cv_analysis: Optional[Dict[str, Any]] = None,
     precise_location: bool = True,
     include_subsidy: Optional[bool] = None,
+    image_source: str = "satellite",
 ) -> Dict[str, Any]:
+    """image_source "upload" means the user supplied the image of their own roof,
+    so it counts even when the address was only located approximately."""
     notes: List[str] = []
     cv = cv_analysis or {}
-    image_roof = bool(cv.get("roof_found")) and precise_location
+    uploaded = image_source == "upload"
+    image_roof = bool(cv.get("roof_found")) and (precise_location or uploaded)
 
     # 1. Roof area and how much of it panels can use
     if roof_area_sqft:
@@ -65,7 +69,7 @@ def calculate_solar_estimate(
         roof_source = "user"
         if property_type == "apartment":
             notes.append("Using the roof area you gave as your share of the terrace.")
-    elif image_roof and property_type == "independent":
+    elif image_roof and property_type == "independent" and cv.get("roof_area_m2") is not None:
         roof_m2 = float(cv["roof_area_m2"])
         roof_source = "image"
     else:
@@ -73,6 +77,9 @@ def calculate_solar_estimate(
         roof_source = "area_prior"
         if property_type == "apartment":
             notes.append("Assumed a typical per-flat share of a shared terrace; give your share for a better figure.")
+        elif image_roof:
+            notes.append("Roof size is a neighbourhood average because the image has no scale; give the "
+                         "image's width in metres or the roof area to measure it.")
         else:
             notes.append("Roof size is a neighbourhood average, not measured; a house number or roof area would sharpen it.")
 
@@ -121,7 +128,7 @@ def calculate_solar_estimate(
     score = 0
     if roof_source == "image":
         score += 2
-        reasons.append("roof measured from satellite image")
+        reasons.append("roof measured from your image" if uploaded else "roof measured from satellite image")
     elif roof_source == "user":
         score += 2
         reasons.append("roof area given by you")

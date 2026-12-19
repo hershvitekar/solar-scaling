@@ -137,3 +137,32 @@ def test_pinned_location_outside_city_is_rejected(client, provider):
 
 def test_half_a_pin_is_rejected(client, provider):
     assert post(client, address="anywhere", latitude=PIN[0]).status_code == 422
+
+
+def _upload_b64():
+    import base64, pathlib
+    png = pathlib.Path(__file__).parent / "fixtures" / "images" / "19.87412_75.36385.png"
+    return base64.b64encode(png.read_bytes()).decode()
+
+
+def test_uploaded_image_replaces_satellite_call(client, provider):
+    # zoom-20 fixture tile here is 400 px * 0.1404 m = 56.2 m across
+    j = post(client, address=CIDCO, monthly_bill=3500, roof_image_base64=_upload_b64(),
+             roof_image_width_m=56.16).json()
+    sat = post(client, address="Plot 12, N-4 CIDCO, again", monthly_bill=3500,
+               latitude=19.87412, longitude=75.36385).json()
+    assert j["image_source"] == "upload" and j["image_used"] and j["roof_area_source"] == "image"
+    assert j["api_calls"]["satellite_image"] == 0
+    assert j["roof_area_m2"] == pytest.approx(sat["roof_area_m2"], rel=0.05)
+
+
+def test_uploaded_image_without_scale_uses_shading_but_not_area(client, provider):
+    j = post(client, address=CIDCO, monthly_bill=3500, roof_image_base64=_upload_b64()).json()
+    assert j["image_used"] and j["roof_area_source"] == "area_prior"
+    assert j["image_analysis"]["scale_known"] is False and j["image_analysis"]["roof_area_m2"] is None
+    assert "no scale" in j["explanation"] or any("scale" in n for n in j.get("notes", []))
+
+
+def test_unreadable_upload_is_rejected(client, provider):
+    r = post(client, address=CIDCO, roof_image_base64="bm90IGFuIGltYWdl")
+    assert r.status_code == 422 and "image" in r.json()["detail"]

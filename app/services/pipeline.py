@@ -21,6 +21,23 @@ from .image_analysis import OVERLAY_LEGEND, analyze_rooftop_image, render_overla
 from .solar import calculate_solar_estimate
 
 STEPS = ["geocode", "image", "analysis", "sizing", "save", "done"]
+UPLOAD_MAX_PX = 1000          # uploaded snips are scaled down to this on the long side
+NOMINAL_UPLOAD_WIDTH_M = 40.0  # scale assumed for analysis when the user gives none (area is then not reported)
+
+
+def _decode_upload(b64: str) -> Image.Image:
+    try:
+        raw = base64.b64decode(b64.split(",", 1)[-1], validate=False)
+        img = Image.open(io.BytesIO(raw))
+        img.load()
+    except Exception:
+        raise EstimateError(422, "Couldn't read the uploaded image. Use a PNG or JPEG.")
+    img = img.convert("RGB")
+    if max(img.size) > UPLOAD_MAX_PX:
+        img.thumbnail((UPLOAD_MAX_PX, UPLOAD_MAX_PX))
+    if min(img.size) < 64:
+        raise EstimateError(422, "The uploaded image is too small; snip a larger area around the roof.")
+    return img
 Progress = Callable[[str, str], None]
 
 
@@ -65,7 +82,23 @@ def run_estimate(request: EstimateRequest, db: Session, provider: Provider,
     #    nothing about this customer's roof.
     cv_analysis: Optional[dict] = None
     png: Optional[bytes] = None
-    if not location.precise:
+    mpp: Optional[float] = None
+    image_source: Optional[str] = None
+    if request.roof_image_base64:
+        # The user's own snip of their roof: no satellite call, no cache.
+        report("image", "Using your uploaded image")
+        img = _decode_upload(request.roof_image_base64)
+        mpp = (request.roof_image_width_m or NOMINAL_UPLOAD_WIDTH_M) / img.width
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        png = buf.getvalue()
+        report("analysis", "Measuring roof, tanks, trees")
+        cv_analysis = analyze_rooftop_image(img, location.lat, config.IMAGE_ZOOM, mpp=mpp)
+        cv_analysis["scale_known"] = request.roof_image_width_m is not None
+        if not cv_analysis["scale_known"]:
+            cv_analysis["roof_area_m2"] = None
+        image_source = "upload"
+    elif not location.precise:
         report("image", "Skipped: address is only an area")
         report("analysis", "Skipped")
     else:
@@ -73,6 +106,7 @@ def run_estimate(request: EstimateRequest, db: Session, provider: Provider,
         if hit:
             report("image", "Image from cache")
             report("analysis", "Analysis from cache")
+            image_source = "satellite"
         else:
             report("image", f"Fetching image ({provider.name})")
             try:
@@ -82,6 +116,7 @@ def run_estimate(request: EstimateRequest, db: Session, provider: Provider,
                 raise EstimateError(503, str(e))
             if png:
                 report("analysis", "Measuring roof, tanks, trees")
+                image_source = "satellite"
                 cv_analysis = analyze_rooftop_image(Image.open(io.BytesIO(png)), location.lat, config.IMAGE_ZOOM)
                 cache.put_image_analysis(db, location.lat, location.lng, config.IMAGE_ZOOM, cv_analysis, png)
             else:
@@ -97,11 +132,12 @@ def run_estimate(request: EstimateRequest, db: Session, provider: Provider,
         cv_analysis=cv_analysis,
         precise_location=location.precise,
         include_subsidy=request.include_subsidy,
+        image_source=image_source or "satellite",
     )
 
     images = None
     if request.include_images and png:
-        overlay = render_overlay(Image.open(io.BytesIO(png)), location.lat, config.IMAGE_ZOOM)
+        overlay = render_overlay(Image.open(io.BytesIO(png)), location.lat, config.IMAGE_ZOOM, mpp=mpp)
         images = {
             "satellite_png_base64": base64.b64encode(png).decode(),
             "overlay_png_base64": base64.b64encode(overlay).decode() if overlay else None,
@@ -128,6 +164,8 @@ def run_estimate(request: EstimateRequest, db: Session, provider: Provider,
     return EstimateResponse(
         latitude=location.lat, longitude=location.lng, formatted_address=location.formatted_address,
         location_precision="precise" if location.precise else "approximate",
-        image_used=cv_analysis is not None and bool(cv_analysis.get("roof_found")) and location.precise,
+        image_used=cv_analysis is not None and bool(cv_analysis.get("roof_found"))
+        and (location.precise or image_source == "upload"),
+        image_source=image_source,
         api_calls=calls, image_analysis=cv_analysis, images=images, **est,
     )

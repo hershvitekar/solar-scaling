@@ -21,7 +21,7 @@ YEARS = 25
 
 STEPS = [  # (key, title, icon)
     ("geocode", "Locate", ":material/location_on:"),
-    ("image", "Satellite", ":material/satellite_alt:"),
+    ("image", "Image", ":material/satellite_alt:"),
     ("analysis", "Roof", ":material/roofing:"),
     ("sizing", "Sizing", ":material/calculate:"),
     ("save", "Save", ":material/save:"),
@@ -40,7 +40,7 @@ CONFIDENCE_BADGE = {
     "low": ("red", ":material/warning:"),
 }
 LIMITED_BY = {"bill": "your bill", "roof": "roof space", "residential_cap": "the 10 kW residential cap"}
-ROOF_SOURCE = {"image": "measured from satellite image", "user": "entered by you", "area_prior": "neighbourhood average"}
+ROOF_SOURCE = {"image": "measured from the image", "user": "entered by you", "area_prior": "neighbourhood average"}
 
 
 @st.cache_resource
@@ -246,6 +246,18 @@ with st.sidebar:
                                        help="Leave empty if unknown: the roof sets the size.")
         property_type = st.segmented_control("Property type", ["independent", "apartment"], default="independent",
                                              required=True, format_func=str.capitalize, key="property_type")
+        with st.expander("Use your own roof image", icon=":material/add_photo_alternate:"):
+            roof_image = st.file_uploader(
+                "Roof image", type=["png", "jpg", "jpeg", "webp"], key="roof_image",
+                help="A top-down snip with your roof in the middle, for example from Google Maps satellite view "
+                     "(Win+Shift+S). Drag it here or click to browse; Windows also saves snips in "
+                     "Pictures > Screenshots. It is used instead of the satellite image.")
+            snip_width = st.number_input(
+                "Width the image covers (m)", min_value=4.0, max_value=1000.0, value=None, step=5.0,
+                placeholder="Optional", key="roof_image_width_m",
+                help="Sets the scale. In Google Maps, right-click > Measure distance, and measure across the "
+                     "snip from its left edge to its right edge. Without it, tanks, trees and shade are still "
+                     "measured but the roof area is not.")
         roof_area = st.number_input("Roof area (sq ft), if known", min_value=1.0, value=None, step=50.0,
                                     placeholder="Optional", key="roof_area_sqft",
                                     help="Measured from the satellite image if empty. For a flat, your share "
@@ -270,6 +282,9 @@ if submitted:
     else:
         if pinned:
             body["latitude"], body["longitude"] = pinned
+        if roof_image is not None:
+            body["roof_image_base64"] = base64.b64encode(roof_image.getvalue()).decode()
+            body["roof_image_width_m"] = snip_width
         tracker = StepTracker()
         code, payload = call_api(body, tracker)
         if code != 200:
@@ -306,7 +321,7 @@ with st.container(border=True):
     st.markdown(res["explanation"])
     if res.get("formatted_address"):
         st.caption(f":material/location_on: {res['formatted_address']}")
-if res["location_precision"] == "approximate":
+if res["location_precision"] == "approximate" and res.get("image_source") != "upload":
     st.info(f"Google placed this at {res.get('formatted_address') or 'an area'}, not at your house, so the roof "
             "was not measured. To measure it, paste your roof's location into **Exact roof location** and press "
             "Estimate again. " + PIN_HELP, title="Address matched only an area", icon=":material/location_off:")
@@ -350,7 +365,8 @@ with tab_roof:
     imgs = res.get("images")
     if imgs:
         left, right = st.columns(2)
-        left.image(base64.b64decode(imgs["satellite_png_base64"]), caption="Satellite image (zoom 20)",
+        left.image(base64.b64decode(imgs["satellite_png_base64"]),
+                   caption="Your image" if res.get("image_source") == "upload" else "Satellite image (zoom 20)",
                    width="stretch",
                    alt=f"Top-down satellite view centred on {res.get('formatted_address') or 'the address'}")
         if imgs.get("overlay_png_base64"):

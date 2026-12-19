@@ -14,6 +14,13 @@ class EstimateRequest(BaseModel):
     latitude: Optional[float] = Field(default=None, ge=-90, le=90,
                                       description="Exact roof location; skips geocoding when given with longitude")
     longitude: Optional[float] = Field(default=None, ge=-180, le=180)
+    roof_image_base64: Optional[str] = Field(
+        default=None, max_length=14_000_000,
+        description="Your own top-down image of the roof (PNG/JPEG, base64), roof in the middle. "
+                    "Used instead of the satellite image.")
+    roof_image_width_m: Optional[float] = Field(
+        default=None, gt=3, le=1000,
+        description="How many metres across the uploaded image covers; without it the roof area is not measured")
 
     @model_validator(mode="after")
     def _both_or_neither(self):
@@ -57,6 +64,7 @@ class EstimateResponse(BaseModel):
     monthly_units: Optional[float] = None
     roof_area_m2: float
     roof_area_source: Literal["image", "user", "area_prior"]
+    image_source: Optional[Literal["satellite", "upload"]] = None
     usable_fraction: float
     shading_factor: float
     roof_capacity_kw: float
