@@ -1,0 +1,13 @@
+{
+  "scheme": "PM Surya Ghar Muft Bijli Yojana (central financial assistance, individual households)",
+  "as_of": "2026-12-19",
+  "source": "https://pmsuryaghar.gov.in",
+  "enabled": false,
+  "property_types": ["independent"],
+  "slabs": [
+    {"kw": 2, "per_kw": 30000},
+    {"kw": 1, "per_kw": 18000}
+  ],
+  "cap": 78000,
+  "note": "Rates change and the scheme may end. Update this file (and as_of) rather than the code."
+}

@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, Text
+from sqlalchemy import Column, Integer, String, Float, DateTime, Boolean, Text, LargeBinary
 from sqlalchemy.sql import func
 from .database import Base
 
@@ -55,4 +55,5 @@ class ImageAnalysisCache(Base):
     zoom = Column(Integer)
     image_found = Column(Boolean)
     analysis_json = Column(Text, nullable=True)
+    image_png = Column(LargeBinary, nullable=True)  # the tile analysed, kept for display
     created_at = Column(DateTime(timezone=True), server_default=func.now())

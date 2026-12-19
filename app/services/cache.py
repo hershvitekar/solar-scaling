@@ -29,8 +29,8 @@ def put_geocode(db: Session, query: str, loc: Location) -> None:
     db.commit()
 
 
-def get_image_analysis(db: Session, lat: float, lng: float, zoom: int) -> Tuple[bool, Optional[dict]]:
-    """Return (hit, analysis). analysis is None on a hit for 'no image available'."""
+def get_image_analysis(db: Session, lat: float, lng: float, zoom: int) -> Tuple[bool, Optional[dict], Optional[bytes]]:
+    """Return (hit, analysis, tile png)."""
     # ~0.0001 deg is ~11 m: a cheap box filter before the exact distance check.
     d = 0.0001
     rows = (db.query(ImageAnalysisCache)
@@ -44,12 +44,14 @@ def get_image_analysis(db: Session, lat: float, lng: float, zoom: int) -> Tuple[
         if dist <= config.IMAGE_CACHE_RADIUS_M and (best is None or dist < best[0]):
             best = (dist, row)
     if best is None:
-        return False, None
+        return False, None, None
     row = best[1]
-    return True, (json.loads(row.analysis_json) if row.image_found else None)
+    return True, (json.loads(row.analysis_json) if row.image_found else None), row.image_png
 
 
-def put_image_analysis(db: Session, lat: float, lng: float, zoom: int, analysis: Optional[dict]) -> None:
+def put_image_analysis(db: Session, lat: float, lng: float, zoom: int, analysis: Optional[dict],
+                       png: Optional[bytes] = None) -> None:
     db.add(ImageAnalysisCache(latitude=lat, longitude=lng, zoom=zoom, image_found=analysis is not None,
-                              analysis_json=json.dumps(analysis) if analysis is not None else None))
+                              analysis_json=json.dumps(analysis) if analysis is not None else None,
+                              image_png=png))
     db.commit()

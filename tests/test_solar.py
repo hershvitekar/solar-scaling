@@ -1,18 +1,29 @@
 import pytest
 
-from app.services.solar import bill_to_monthly_units, calculate_solar_estimate, pm_surya_ghar_subsidy
+from app import config
+from app.services.solar import bill_to_monthly_units, calculate_solar_estimate, subsidy_amount
 
 CV_GOOD = {"roof_found": True, "roof_area_m2": 140.0, "usable_fraction": 0.7, "shading_factor": 0.98,
            "obstruction_fraction": 0.05, "nearby_tree_fraction": 0.0, "green_ratio": 0.02, "edge_density": 0.03}
 
 
 @pytest.mark.parametrize("kw,expected", [(1, 30000), (2, 60000), (2.5, 69000), (3, 78000), (5, 78000), (10, 78000)])
-def test_subsidy_slabs(kw, expected):
-    assert pm_surya_ghar_subsidy(kw, "independent") == pytest.approx(expected)
+def test_subsidy_slabs_from_config_file(kw, expected):
+    assert subsidy_amount(kw, "independent") == pytest.approx(expected)
 
 
 def test_no_household_subsidy_for_apartment():
-    assert pm_surya_ghar_subsidy(3, "apartment") == 0
+    assert subsidy_amount(3, "apartment") == 0
+
+
+def test_subsidy_config_is_dated_and_off_by_default():
+    cfg = config.load_subsidy_config()
+    assert cfg["as_of"] and cfg["enabled"] is False
+
+
+def test_subsidy_env_toggle(monkeypatch):
+    monkeypatch.setenv("SUBSIDY_ENABLED", "1")
+    assert calculate_solar_estimate("x", 3000, cv_analysis=CV_GOOD)["subsidy"] is not None
 
 
 def test_bill_drives_size():
@@ -35,11 +46,19 @@ def test_units_from_bill():
     assert bill_to_monthly_units(1030) == pytest.approx(100)
 
 
-def test_payback_uses_net_cost():
+def test_payback_on_full_cost_by_default():
     est = calculate_solar_estimate("x", 3000, cv_analysis=CV_GOOD)
-    assert est["net_cost"] == pytest.approx(est["cost"] - est["subsidy"])
-    assert est["payback"] == pytest.approx(est["net_cost"] / est["annual_savings"], abs=0.01)
-    assert est["subsidy"] > 0
+    assert est["subsidy"] is None
+    assert est["payback"] == pytest.approx(est["cost"] / est["annual_savings"], abs=0.01)
+
+
+def test_subsidy_shown_separately_when_enabled():
+    est = calculate_solar_estimate("x", 3000, cv_analysis=CV_GOOD, include_subsidy=True)
+    sub = est["subsidy"]
+    assert sub["as_of"] and sub["amount"] > 0
+    assert sub["net_cost"] == pytest.approx(est["cost"] - sub["amount"])
+    assert sub["payback"] < est["payback"]
+    assert est["payback"] == pytest.approx(est["cost"] / est["annual_savings"], abs=0.01)
 
 
 def test_confidence_high_only_with_measured_roof():

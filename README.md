@@ -20,8 +20,10 @@ POST /estimate
        need kW     = units x 12 / (1450 kWh/kWp/yr x shading)
        roof kW     = roof m² x usable fraction / 10 m² per kW
      Roof area comes from the image, else from `roof_area_sqft` if given, else a neighbourhood prior.
-  4. Cost Rs 55,000/kW, minus PM Surya Ghar subsidy for independent houses
-     (Rs 30,000/kW up to 2 kW + Rs 18,000 for the 3rd kW, max Rs 78,000). Payback on net cost.
+  4. Cost Rs 55,000/kW. Payback is on the full cost. The PM Surya Ghar subsidy is OFF by default
+     because the scheme can change or end; its rates live in app/data/subsidy.json with an
+     "as_of" date. Turn it on per request (include_subsidy=true), with SUBSIDY_ENABLED=1, or in
+     the file. When on, the response adds a `subsidy` block with amount, net cost and payback.
   5. Confidence reflects what the estimate rests on (measured roof, precise location, bill,
      image). No image or an assumed roof never gives "high".
 ```
@@ -41,15 +43,33 @@ cp .env.example .env   # then add your key
 
 `SOLAR_PROVIDER=fixture` runs fully offline on the test fixtures (no Google calls).
 
+## Streamlit UI
+
+```bash
+scripts/run_ui.sh          # offline test data, no Google calls
+scripts/run_ui.sh google   # real Google Maps API (uses the key in .env)
+```
+
+It listens on the HP's localhost:8501 only (nothing opened in the firewall). From the Lenovo:
+
+```powershell
+ssh -N -L 8501:localhost:8501 hp
+```
+
+then open http://localhost:8501. The page takes the API's inputs and shows every output field,
+the satellite tile, and an overlay of what the analysis found (roof outline, usable roof,
+obstructions, trees, shade ring).
+
 ## Request / response
 
 ```json
-{"address": "Plot 12, N-4 CIDCO", "monthly_bill": 3500, "property_type": "independent", "roof_area_sqft": null}
+{"address": "Plot 12, N-4 CIDCO", "monthly_bill": 3500, "property_type": "independent",
+ "roof_area_sqft": null, "include_subsidy": false, "include_images": false}
 ```
 
 The response includes `system_size_kw` {min, max}, `recommended_kw`, `size_limited_by`
-(bill / roof / residential_cap), `roof_area_m2` and `roof_area_source`, `cost`, `subsidy`,
-`net_cost`, `payback`, `confidence` with `confidence_reasons`, an `explanation`, and `api_calls`
+(bill / roof / residential_cap), `roof_area_m2` and `roof_area_source`, `cost`, `payback` (full cost), `subsidy` (only when on),
+`image_analysis`, `images` (base64 PNGs when `include_images` is true), `confidence` with `confidence_reasons`, an `explanation`, and `api_calls`
 (paid calls made for this request).
 
 ## Tests

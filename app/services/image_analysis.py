@@ -65,7 +65,41 @@ def _roof_region(rgb: np.ndarray, veg: np.ndarray) -> Optional[np.ndarray]:
     return (labels == centre_label).astype(np.uint8)
 
 
+OVERLAY_LEGEND = {
+    "roof outline": "#00ff66",
+    "clear roof (usable)": "#7fdc9b",
+    "obstructions (tanks, headrooms)": "#ff3030",
+    "trees over roof": "#ff9900",
+    "trees in 6 m shade ring": "#ffe600",
+    "shade ring edge": "#00d0ff",
+}
+
+
 def analyze_rooftop_image(img: Image.Image, lat: float, zoom: int = 20) -> Dict[str, Any]:
+    return _analyse(img, lat, zoom)[0]
+
+
+def render_overlay(img: Image.Image, lat: float, zoom: int = 20) -> Optional[bytes]:
+    """PNG of the tile with what the analysis found drawn on it, or None if no roof."""
+    result, masks = _analyse(img, lat, zoom)
+    rgb = np.array(img.convert("RGB"))
+    if not result["roof_found"]:
+        return None
+    out = rgb.astype(np.float32)
+    clear = masks["roof"].astype(bool)
+    out[clear] = out[clear] * 0.55 + np.array([0, 255, 102]) * 0.45
+    for key, color in (("obstruction", (255, 48, 48)), ("tree_on_roof", (255, 153, 0)), ("tree_ring", (255, 230, 0))):
+        m = masks[key].astype(bool)
+        out[m] = out[m] * 0.3 + np.array(color) * 0.7
+    out = out.clip(0, 255).astype(np.uint8)
+    for key, color in (("outline", (0, 255, 102)), ("ring_area", (0, 208, 255))):
+        cs, _ = cv2.findContours(masks[key], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cv2.drawContours(out, cs, -1, color, 2)
+    ok, png = cv2.imencode(".png", cv2.cvtColor(out, cv2.COLOR_RGB2BGR))
+    return png.tobytes() if ok else None
+
+
+def _analyse(img: Image.Image, lat: float, zoom: int):
     rgb = np.array(img.convert("RGB"))
     h, w = rgb.shape[:2]
     mpp = meters_per_pixel(lat, zoom)
@@ -90,7 +124,7 @@ def analyze_rooftop_image(img: Image.Image, lat: float, zoom: int = 20) -> Dict[
 
     region = _roof_region(rgb, veg)
     if region is None:
-        return result
+        return result, {}
 
     contours, _ = cv2.findContours(region, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     outline = np.zeros_like(region)
@@ -107,7 +141,7 @@ def analyze_rooftop_image(img: Image.Image, lat: float, zoom: int = 20) -> Dict[
     ys, xs = np.nonzero(outline)
     touches_edges = sum([ys.min() == 0, xs.min() == 0, ys.max() == h - 1, xs.max() == w - 1])
     if roof_area < MIN_ROOF_M2 or touches_edges >= 2 or filled_px > 0.9 * h * w:
-        return result
+        return result, {}
 
     roof_px = int((region & outline).sum())
     tree_on_roof = int((veg & outline).sum())
@@ -133,4 +167,13 @@ def analyze_rooftop_image(img: Image.Image, lat: float, zoom: int = 20) -> Dict[
         "usable_fraction": round(usable, 3),
         "shading_factor": round(shading, 3),
     })
-    return result
+    clear_roof = region & outline
+    masks = {
+        "outline": outline,
+        "roof": clear_roof,
+        "tree_on_roof": veg & outline,
+        "obstruction": outline & (1 - clear_roof) & (1 - veg),
+        "tree_ring": veg & ring,
+        "ring_area": np.maximum(ring, outline),
+    }
+    return result, masks

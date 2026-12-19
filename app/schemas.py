@@ -9,11 +9,29 @@ class EstimateRequest(BaseModel):
     property_type: Literal["independent", "apartment"] = "independent"
     roof_area_sqft: Optional[float] = Field(default=None, gt=0, le=50000,
                                             description="Roof area (or your share of a terrace), if known")
+    include_subsidy: Optional[bool] = Field(default=None, description="Show subsidy figures; default from subsidy config")
+    include_images: bool = Field(default=False, description="Return the satellite tile and analysis overlay")
 
 
 class SystemSizeRange(BaseModel):
     min: float
     max: float
+
+
+class SubsidyInfo(BaseModel):
+    scheme: Optional[str] = None
+    as_of: Optional[str] = None
+    source: Optional[str] = None
+    eligible: bool
+    amount: float
+    net_cost: float
+    payback: Optional[float] = None
+
+
+class AnalysisImages(BaseModel):
+    satellite_png_base64: str
+    overlay_png_base64: Optional[str] = None
+    legend: dict
 
 
 class EstimateResponse(BaseModel):
@@ -35,10 +53,9 @@ class EstimateResponse(BaseModel):
     roof_capacity_kw: float
     annual_generation_kwh: float
     annual_savings: float
-    cost: float = Field(description="Gross system cost before subsidy, Rs")
-    subsidy: float
-    net_cost: float
-    payback: Optional[float] = Field(description="Years, on net cost")
+    cost: float = Field(description="System cost, Rs (no subsidy)")
+    payback: Optional[float] = Field(description="Years, on full cost")
+    subsidy: Optional[SubsidyInfo] = Field(default=None, description="Present only when subsidy is enabled")
     confidence: Literal["low", "medium", "high"]
     confidence_reasons: List[str]
     green_ratio: Optional[float] = None
@@ -46,5 +63,7 @@ class EstimateResponse(BaseModel):
     shading_score: Optional[float] = None
     explanation: Optional[str] = None
     image_used: bool
+    image_analysis: Optional[dict] = None
+    images: Optional[AnalysisImages] = None
     source: Literal["computed"] = "computed"
     api_calls: dict = Field(description="Paid API calls made for this request (0 when served from cache)")

@@ -39,12 +39,23 @@ SPECIFIC_YIELD = _f("SPECIFIC_YIELD", 1450.0)   # kWh per kWp per year, unshaded
 AREA_PER_KW_M2 = _f("AREA_PER_KW_M2", 10.0)     # shadow-free roof area per kW (MNRE norm)
 DEFAULT_USABLE_FRACTION = 0.65                  # parapets, access paths, setbacks
 
-# Cost and subsidy
+# Cost
 COST_PER_KW = _f("COST_PER_KW", 55000.0)
-# PM Surya Ghar Muft Bijli Yojana, individual households (general category states):
-# Rs 30,000/kW up to 2 kW, Rs 18,000 for the 3rd kW, capped at Rs 78,000.
-SUBSIDY_SLABS = [(2.0, 30000.0), (1.0, 18000.0)]
-SUBSIDY_CAP = 78000.0
+
+# Subsidy rates live in a dated data file, not in code: schemes change or end.
+# Off unless the file says enabled, SUBSIDY_ENABLED=1, or a request asks for it.
+SUBSIDY_CONFIG_PATH = os.getenv(
+    "SUBSIDY_CONFIG", os.path.join(os.path.dirname(__file__), "data", "subsidy.json"))
+
+
+def load_subsidy_config() -> dict:
+    import json
+    with open(SUBSIDY_CONFIG_PATH, encoding="utf-8") as f:
+        cfg = json.load(f)
+    env = os.getenv("SUBSIDY_ENABLED")
+    if env is not None:
+        cfg["enabled"] = env.strip().lower() in ("1", "true", "yes", "on")
+    return cfg
 
 # Residential bounds
 MIN_KW = 1.0

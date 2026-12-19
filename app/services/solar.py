@@ -17,22 +17,23 @@ def bill_to_monthly_units(monthly_bill: float) -> float:
     return energy_part / config.EFFECTIVE_TARIFF
 
 
-def pm_surya_ghar_subsidy(system_kw: float, property_type: str) -> float:
-    """Central financial assistance for an individual household rooftop.
+def subsidy_amount(system_kw: float, property_type: str, cfg: Optional[dict] = None) -> float:
+    """Subsidy from the slab table in the subsidy config file.
 
-    A flat owner usually cannot install on a shared terrace in their own name;
-    society installs fall under the separate RWA/GHS scheme, so none here.
+    Only property types listed in the file qualify (a flat owner usually cannot
+    claim the household scheme for a shared terrace).
     """
-    if property_type != "independent":
+    cfg = cfg or config.load_subsidy_config()
+    if property_type not in cfg.get("property_types", []):
         return 0.0
     remaining, subsidy = system_kw, 0.0
-    for slab_kw, per_kw in config.SUBSIDY_SLABS:
-        take = min(remaining, slab_kw)
-        subsidy += take * per_kw
+    for slab in cfg["slabs"]:
+        take = min(remaining, float(slab["kw"]))
+        subsidy += take * float(slab["per_kw"])
         remaining -= take
         if remaining <= 0:
             break
-    return min(subsidy, config.SUBSIDY_CAP)
+    return min(subsidy, float(cfg.get("cap", subsidy)))
 
 
 def area_prior_sqft(address: str, property_type: str) -> float:
@@ -52,6 +53,7 @@ def calculate_solar_estimate(
     roof_area_sqft: Optional[float] = None,
     cv_analysis: Optional[Dict[str, Any]] = None,
     precise_location: bool = True,
+    include_subsidy: Optional[bool] = None,
 ) -> Dict[str, Any]:
     notes: List[str] = []
     cv = cv_analysis or {}
@@ -149,9 +151,23 @@ def calculate_solar_estimate(
     exported = annual_generation - self_used
     annual_savings = self_used * config.EFFECTIVE_TARIFF + exported * config.EXPORT_TARIFF
     gross_cost = size_kw * config.COST_PER_KW
-    subsidy = pm_surya_ghar_subsidy(size_kw, property_type)
-    net_cost = gross_cost - subsidy
-    payback = net_cost / annual_savings if annual_savings > 0 else None
+    payback = gross_cost / annual_savings if annual_savings > 0 else None
+
+    subsidy_cfg = config.load_subsidy_config()
+    use_subsidy = subsidy_cfg.get("enabled", False) if include_subsidy is None else include_subsidy
+    subsidy_info = None
+    if use_subsidy:
+        amount = subsidy_amount(size_kw, property_type, subsidy_cfg)
+        net_cost = gross_cost - amount
+        subsidy_info = {
+            "scheme": subsidy_cfg.get("scheme"),
+            "as_of": subsidy_cfg.get("as_of"),
+            "source": subsidy_cfg.get("source"),
+            "eligible": amount > 0,
+            "amount": round(amount, 2),
+            "net_cost": round(net_cost, 2),
+            "payback": round(net_cost / annual_savings, 2) if annual_savings > 0 else None,
+        }
 
     # 6. Explanation
     if limited_by == "bill":
@@ -164,8 +180,9 @@ def calculate_solar_estimate(
         notes.append("Trees around the roof will cut generation somewhat.")
     if image_roof and (cv.get("obstruction_fraction") or 0) > 0.08:
         notes.append("Tanks and structures on the roof reduce the usable area.")
-    if subsidy:
-        notes.append(f"Includes PM Surya Ghar subsidy of Rs {subsidy:,.0f}.")
+    if subsidy_info and subsidy_info["eligible"]:
+        notes.append(f"Payback is on full cost; with the subsidy (rates as of {subsidy_info['as_of']}) "
+                     f"it would be {subsidy_info['payback']} years.")
     explanation = " ".join([lead] + notes)
 
     return {
@@ -182,8 +199,7 @@ def calculate_solar_estimate(
         "annual_generation_kwh": round(annual_generation, 0),
         "annual_savings": round(annual_savings, 2),
         "cost": round(gross_cost, 2),
-        "subsidy": round(subsidy, 2),
-        "net_cost": round(net_cost, 2),
+        "subsidy": subsidy_info,
         "payback": round(payback, 2) if payback is not None else None,
         "confidence": confidence,
         "confidence_reasons": reasons,

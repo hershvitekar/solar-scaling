@@ -18,7 +18,7 @@ def test_precise_address_uses_image_and_is_high_confidence(client, provider):
     assert j["location_precision"] == "precise"
     assert j["image_used"] and j["roof_area_source"] == "image"
     assert j["confidence"] == "high"
-    assert j["subsidy"] == 78000 and j["net_cost"] == j["cost"] - 78000
+    assert j["subsidy"] is None  # off by default
     assert provider.calls == {"geocode": 1, "satellite_image": 1}
 
 
@@ -37,7 +37,6 @@ def test_cache_respects_bill_and_property_type(client, provider):
     flat = post(client, address=CIDCO, monthly_bill=4500, property_type="apartment").json()
     assert low["recommended_kw"] < high["recommended_kw"]
     assert flat["recommended_kw"] < high["recommended_kw"]
-    assert flat["subsidy"] == 0
     assert provider.calls == {"geocode": 1, "satellite_image": 1}
 
 
@@ -92,3 +91,26 @@ def test_missing_api_key_is_an_error_not_a_fake_location(client):
 def test_bad_input_rejected(client):
     assert post(client, address="CIDCO", monthly_bill=-5).status_code == 422
     assert post(client, address="CIDCO", property_type="villa").status_code == 422
+
+
+def test_subsidy_opt_in_shows_both_paybacks(client):
+    house = post(client, address=CIDCO, monthly_bill=3500, include_subsidy=True).json()
+    flat = post(client, address=CIDCO, monthly_bill=3500, property_type="apartment", include_subsidy=True).json()
+    assert house["subsidy"]["eligible"] and house["subsidy"]["payback"] < house["payback"]
+    assert house["subsidy"]["as_of"]
+    assert flat["subsidy"]["eligible"] is False and flat["subsidy"]["amount"] == 0
+
+
+def test_images_returned_on_request_even_from_cache(client, provider):
+    import base64
+    assert post(client, address=CIDCO, monthly_bill=3500).json()["images"] is None
+    j = post(client, address=CIDCO, monthly_bill=3500, include_images=True).json()
+    assert j["api_calls"]["satellite_image"] == 0  # served from the stored tile
+    for k in ("satellite_png_base64", "overlay_png_base64"):
+        assert base64.b64decode(j["images"][k])[:8] == b"\x89PNG\r\n\x1a\n"
+    assert j["image_analysis"]["roof_found"]
+
+
+def test_no_images_for_area_level_address(client):
+    j = post(client, address="Garkheda Parisar", monthly_bill=2500, include_images=True).json()
+    assert j["images"] is None

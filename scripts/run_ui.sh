@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Start the Streamlit UI on the HP, bound to localhost:8501.
+#   scripts/run_ui.sh            -> offline test data (no Google calls)
+#   scripts/run_ui.sh google     -> real Google Maps API (uses .env key, costs money)
+# Open from the Lenovo through an SSH tunnel:  ssh -N -L 8501:localhost:8501 hp
+set -euo pipefail
+cd "$(dirname "$0")/.."
+MODE="${1:-fixture}"
+if [ "$MODE" = "fixture" ]; then
+  export SOLAR_PROVIDER=fixture
+  export DATABASE_URL="sqlite:////tmp/solar_ui_fixture.db"
+else
+  export SOLAR_PROVIDER=google
+fi
+exec ./venv/bin/streamlit run streamlit_app.py
