@@ -48,7 +48,8 @@ def parse_geocode_response(data: dict) -> Location:
     if status == "ZERO_RESULTS" or (status == "OK" and not data.get("results")):
         raise GeocodeError("Could not find that address.", 400)
     if status != "OK":
-        raise GeocodeError(f"Geocoding failed ({status}).", 502)
+        msg = data.get("error_message")
+        raise GeocodeError(f"Geocoding failed ({status})" + (f": {msg}" if msg else "."), 502)
     top = data["results"][0]
     loc = top["geometry"]["location"]
     result = Location(

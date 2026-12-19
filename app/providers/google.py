@@ -35,9 +35,13 @@ class GoogleProvider:
         }
         try:
             r = requests.get(STATIC_MAP_URL, params=params, timeout=10)
-            r.raise_for_status()
         except requests.RequestException as e:
             print(f"Satellite image request failed: {e}")
+            return None
+        if r.status_code in (401, 403):
+            raise ProviderError(f"Google Static Maps refused the request: {r.text[:200]}")
+        if not r.ok:
+            print(f"Satellite image request failed: HTTP {r.status_code}")
             return None
         if "image" not in r.headers.get("Content-Type", ""):
             return None
