@@ -23,13 +23,18 @@ LIMITED_BY = {"bill": "your bill", "roof": "roof space", "residential_cap": "the
 ROOF_SOURCE = {"image": "measured from satellite image", "user": "entered by you", "area_prior": "neighbourhood average"}
 
 
+STEP_PROGRESS = {"geocode": 0.15, "image": 0.40, "analysis": 0.65, "sizing": 0.80, "save": 0.90, "done": 1.0}
+STEP_ICON = {"geocode": ":material/location_on:", "image": ":material/satellite_alt:",
+             "analysis": ":material/roofing:", "sizing": ":material/calculate:",
+             "save": ":material/save:", "done": ":material/check_circle:"}
+
+
 @st.cache_resource
-def api_client():
-    from fastapi.testclient import TestClient
+def database():
+    from app.database import SessionLocal, init_db
 
-    from app.main import app
-
-    return TestClient(app)
+    init_db()
+    return SessionLocal
 
 
 @st.cache_data
@@ -38,15 +43,30 @@ def sample_addresses() -> list[str]:
         return list(json.load(f).keys())
 
 
-def call_api(body: dict) -> tuple[int, dict]:
-    if API_URL:
+def call_api(body: dict, on_step) -> tuple[int, dict]:
+    """Run an estimate, calling on_step(step, detail) as each step starts."""
+    if API_URL:  # remote API: one request, no per-step updates
+        on_step("geocode", f"Calling the API at {API_URL}")
         r = requests.post(f"{API_URL.rstrip('/')}/estimate", json=body, timeout=60)
-    else:
-        r = api_client().post("/estimate", json=body)
+        try:
+            return r.status_code, r.json()
+        except ValueError:
+            return r.status_code, {"detail": r.text}
+
+    from app.providers import ProviderError, get_provider
+    from app.schemas import EstimateRequest
+    from app.services.pipeline import EstimateError, run_estimate
+
+    db = database()()
     try:
-        return r.status_code, r.json()
-    except ValueError:
-        return r.status_code, {"detail": r.text}
+        result = run_estimate(EstimateRequest(**body), db, get_provider(), progress=on_step)
+        return 200, result.model_dump(mode="json")
+    except EstimateError as e:
+        return e.status_code, {"detail": e.detail}
+    except ProviderError as e:
+        return 503, {"detail": str(e)}
+    finally:
+        db.close()
 
 
 def rupees(x: float | None) -> str:
@@ -55,6 +75,7 @@ def rupees(x: float | None) -> str:
 
 st.set_page_config(page_title="Rooftop solar estimate", page_icon=":material/solar_power:", layout="wide")
 st.session_state.setdefault("result", None)
+st.session_state.setdefault("steps", [])
 
 st.title("Rooftop solar estimate")
 st.caption(
@@ -93,8 +114,29 @@ if submitted:
         "include_subsidy": include_subsidy,
         "include_images": True,
     }
-    with st.spinner("Estimating…"):
-        st.session_state.result = call_api(body)
+    steps: list[tuple[str, str]] = []
+    with st.status("Estimating…", expanded=True) as status_box:
+        bar = st.progress(0.0, text="Starting")
+
+        def on_step(step: str, detail: str) -> None:
+            steps.append((step, detail))
+            bar.progress(STEP_PROGRESS.get(step, 0.0), text=detail)
+            if step != "done":
+                st.markdown(f"{STEP_ICON.get(step, '')} {detail}")
+
+        code, payload = call_api(body, on_step)
+        if code == 200:
+            status_box.update(label="Estimate ready", state="complete", expanded=False)
+        else:
+            status_box.update(label="Estimate failed", state="error", expanded=True)
+    st.session_state.result = (code, payload)
+    st.session_state.steps = steps
+elif st.session_state.steps:
+    with st.status("Estimate ready" if st.session_state.result[0] == 200 else "Estimate failed",
+                   state="complete" if st.session_state.result[0] == 200 else "error", expanded=False):
+        for step, detail in st.session_state.steps:
+            if step != "done":
+                st.markdown(f"{STEP_ICON.get(step, '')} {detail}")
 
 if st.session_state.result is None:
     st.info("Fill in the inputs on the left and press **Estimate**.", icon=":material/arrow_back:")

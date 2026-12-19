@@ -11,5 +11,8 @@ if [ "$MODE" = "fixture" ]; then
   export DATABASE_URL="sqlite:////tmp/solar_ui_fixture.db"
 else
   export SOLAR_PROVIDER=google
+  # Live results (and the paid-call caches) go outside the repo so git stays clean.
+  mkdir -p "$HOME/solar-scaling-data"
+  export DATABASE_URL="sqlite:///$HOME/solar-scaling-data/solar_live.db"
 fi
 exec ./venv/bin/streamlit run streamlit_app.py

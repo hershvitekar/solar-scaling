@@ -57,3 +57,11 @@ def test_area_address_explains_missing_image():
 def test_out_of_city_shows_error():
     at = run("Baker Street, Chhatrapati Sambhajinagar, Maharashtra, India")
     assert at.error and "outside" in at.error[0].value
+
+
+def test_steps_are_reported():
+    at = run(CIDCO)
+    text = " ".join(m.value for m in at.markdown).lower()
+    # first run fetches; later runs in the same process may be served from cache
+    for phrase in ("address", "satellite image", "roof", "sizing the system"):
+        assert phrase in text, text
