@@ -41,9 +41,9 @@ def run_estimate(request: EstimateRequest, db: Session, provider: Provider,
     key = normalise(query)
     location = cache.get_geocode(db, key)
     if location is not None:
-        report("geocode", "Address found in cache")
+        report("geocode", "Address from cache")
     else:
-        report("geocode", f"Looking up the address ({provider.name})")
+        report("geocode", f"Looking up address ({provider.name})")
         try:
             raw = provider.geocode(query)
             calls["geocode"] += 1
@@ -60,29 +60,29 @@ def run_estimate(request: EstimateRequest, db: Session, provider: Provider,
     cv_analysis: Optional[dict] = None
     png: Optional[bytes] = None
     if not location.precise:
-        report("image", "Address matched only an area, so no satellite image is used")
+        report("image", "Skipped: address is only an area")
         report("analysis", "Skipped")
     else:
         hit, cv_analysis, png = cache.get_image_analysis(db, location.lat, location.lng, config.IMAGE_ZOOM)
         if hit:
-            report("image", "Satellite image found in cache")
-            report("analysis", "Roof analysis found in cache")
+            report("image", "Image from cache")
+            report("analysis", "Analysis from cache")
         else:
-            report("image", f"Fetching the satellite image ({provider.name})")
+            report("image", f"Fetching image ({provider.name})")
             try:
                 png = provider.satellite_image(location.lat, location.lng, config.IMAGE_ZOOM, config.IMAGE_SIZE_PX)
                 calls["satellite_image"] += 1
             except ProviderError as e:
                 raise EstimateError(503, str(e))
             if png:
-                report("analysis", "Measuring the roof, obstructions and trees")
+                report("analysis", "Measuring roof, tanks, trees")
                 cv_analysis = analyze_rooftop_image(Image.open(io.BytesIO(png)), location.lat, config.IMAGE_ZOOM)
                 cache.put_image_analysis(db, location.lat, location.lng, config.IMAGE_ZOOM, cv_analysis, png)
             else:
                 report("analysis", "No satellite image available")
 
     # 3. Estimate (always recomputed from this request's inputs)
-    report("sizing", "Sizing the system and working out cost and payback")
+    report("sizing", "Sizing system, cost, payback")
     est = calculate_solar_estimate(
         address=request.address,
         monthly_bill=request.monthly_bill,
@@ -103,7 +103,7 @@ def run_estimate(request: EstimateRequest, db: Session, provider: Provider,
         }
 
     # 4. History
-    report("save", "Saving the estimate")
+    report("save", "Saving estimate")
     db.add(SolarEstimate(
         address=request.address, latitude=location.lat, longitude=location.lng,
         system_size_kw=est["recommended_kw"], system_size_min=est["system_size_kw"]["min"],

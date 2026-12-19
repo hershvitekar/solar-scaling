@@ -6,6 +6,7 @@ Unknown queries return ZERO_RESULTS, like the real API.
 """
 import json
 import os
+import time
 from typing import Optional
 
 from ..utils.distance import haversine
@@ -19,13 +20,17 @@ class FixtureProvider:
         with open(os.path.join(fixture_dir, "geocode.json"), encoding="utf-8") as f:
             self.geocodes = json.load(f)
         self.calls = {"geocode": 0, "satellite_image": 0}
+        # Optional simulated network latency (seconds per call), for UI checks.
+        self.latency = float(os.getenv("FIXTURE_LATENCY_S", "0"))
 
     def geocode(self, query: str) -> dict:
         self.calls["geocode"] += 1
+        time.sleep(self.latency)
         return self.geocodes.get(query, {"results": [], "status": "ZERO_RESULTS"})
 
     def satellite_image(self, lat: float, lng: float, zoom: int, size_px: int) -> Optional[bytes]:
         self.calls["satellite_image"] += 1
+        time.sleep(self.latency)
         img_dir = os.path.join(self.dir, "images")
         if not os.path.isdir(img_dir):
             return None

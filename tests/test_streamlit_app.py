@@ -32,21 +32,21 @@ def labels(at):
 def test_nothing_runs_before_submit():
     at = AppTest.from_file(APP, default_timeout=60)
     at.run()
-    assert not at.metric and at.info
+    assert not at.metric and not at.exception
 
 
 def test_precise_address_shows_results_and_both_images():
     at = run(CIDCO, subsidy=True)
-    assert {"System size (kW)", "Cost", "Payback (full cost)", "Payback with subsidy"} <= set(labels(at))
+    assert {"Size (kW)", "System cost", "Payback", "With subsidy"} <= set(labels(at))
     images = at.get("image")
     assert len(images) == 2
     assert all(i.proto.imgs[0].alt for i in images), "images need alt text"
-    assert "kW recommended" in at.subheader[0].value
+    assert any("kW rooftop system" in h.value for h in at.header)
 
 
 def test_subsidy_hidden_by_default():
     at = run(CIDCO)
-    assert "Payback with subsidy" not in labels(at)
+    assert "With subsidy" not in labels(at)
 
 
 def test_area_address_explains_missing_image():
@@ -61,7 +61,7 @@ def test_out_of_city_shows_error():
 
 def test_steps_are_reported():
     at = run(CIDCO)
-    text = " ".join(m.value for m in at.markdown).lower()
+    text = " ".join(m.value for m in at.markdown).lower() + " ".join(c.value for c in at.caption).lower()
     # first run fetches; later runs in the same process may be served from cache
-    for phrase in ("address", "satellite image", "roof", "sizing the system"):
+    for phrase in ("locate", "satellite", "roof", "sizing", "done"):
         assert phrase in text, text
