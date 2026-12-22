@@ -1,6 +1,6 @@
 """Streamlit front end for the rooftop solar estimate.
 
-Run (on the HP):  scripts/run_ui.sh [google]
+Run:  scripts/run_ui.sh [google]
 Runs the estimate pipeline in-process so each step can be shown live. Set
 SOLAR_API_URL (e.g. http://127.0.0.1:8000) to call a separate API instead
 (no per-step updates then). SOLAR_PROVIDER=fixture keeps it offline.
@@ -72,13 +72,13 @@ PIN_HELP = ("In Google Maps, right-click your roof and click the numbers at the 
 
 
 def parse_pin(text: str | None) -> tuple[float, float] | None:
-    """'19.88290, 75.34068' (or a Maps link containing it) -> (lat, lng). Empty -> None."""
+    """'19.90137, 75.32030' (or a Maps link containing it) -> (lat, lng). Empty -> None."""
     if not text or not text.strip():
         return None
     m = PIN_RE.search(text)
     if not m:
         raise ValueError("Couldn't read the exact roof location. Paste it as latitude, longitude, "
-                         "for example 19.88290, 75.34068.")
+                         "for example 19.90137, 75.32030.")
     return float(m.group(1)), float(m.group(2))
 
 
@@ -239,7 +239,7 @@ with st.sidebar:
                                    key="address")
         else:
             address = st.text_input("Address", placeholder="House no., street, area", key="address")
-        pin = st.text_input("Exact roof location (optional)", placeholder="e.g. 19.88290, 75.34068", key="pin",
+        pin = st.text_input("Exact roof location (optional)", placeholder="e.g. 19.90137, 75.32030", key="pin",
                             help="Use this when the address only matches an area. " + PIN_HELP)
         monthly_bill = st.number_input("Monthly electricity bill (₹)", min_value=0.0, value=None, step=100.0,
                                        placeholder="e.g. 3000", key="monthly_bill",

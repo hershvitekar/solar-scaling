@@ -50,15 +50,19 @@ scripts/run_ui.sh          # offline test data, no Google calls
 scripts/run_ui.sh google   # real Google Maps API (uses the key in .env)
 ```
 
-It listens on the HP's localhost:8501 only (nothing opened in the firewall). From the Lenovo:
+Then open http://localhost:8501. The server binds to 127.0.0.1 only; to use it from another
+machine, forward the port over SSH (`ssh -N -L 8501:localhost:8501 <server>`) rather than
+exposing it.
 
-```powershell
-ssh -N -L 8501:localhost:8501 hp
-```
+The page takes the API's inputs and shows every output field, the satellite tile, and an overlay of
+what the analysis found (roof outline, usable roof, obstructions, trees, shade ring). The
+screenshots below use the offline test data: synthetic tiles and sample addresses.
 
-then open http://localhost:8501. The page takes the API's inputs and shows every output field,
-the satellite tile, and an overlay of what the analysis found (roof outline, usable roof,
-obstructions, trees, shade ring).
+![Inputs and the live step tracker](docs/screenshots/estimate.png)
+
+![Roof analysis: the tile and what was measured on it](docs/screenshots/roof-analysis.png)
+
+![Payback over 25 years, with and without the subsidy](docs/screenshots/payback.png)
 
 ## Request / response
 
@@ -93,7 +97,10 @@ against the subagent's expected roof areas.
 
 ## Known limits
 
-- Roof measurement is a colour-region heuristic. It works on clean synthetic tiles (within about
-  10%, 30% worst case) and has not yet been checked against real Google tiles.
+- Roof measurement is classical computer vision (OpenCV GrabCut seeded at the roof, no trained
+  model). It is within about 10% on the synthetic tiles (30% worst case). On real Google tiles it
+  finds roofs in open and medium-density areas but can miss in dense blocks, where pinning the roof
+  or uploading your own image helps. Real tiles are not in the tests, since Google's terms do not
+  allow storing its imagery.
 - Shading from taller neighbouring buildings cannot be seen in a top-down tile.
 - Tariff is a blended MSEDCL average, not the full slab calculation.

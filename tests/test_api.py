@@ -120,7 +120,7 @@ PIN = (19.87412, 75.36385)  # a fixture tile
 
 
 def test_pinned_location_skips_geocoding_and_measures_roof(client, provider):
-    r = post(client, address="H.No. 3, near Meraj Masjid, Nizamgunj Colony", monthly_bill=3500,
+    r = post(client, address="House near a landmark, area-only match", monthly_bill=3500,
              latitude=PIN[0], longitude=PIN[1])
     assert r.status_code == 200, r.text
     j = r.json()

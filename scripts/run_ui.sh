@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Start the Streamlit UI on the HP, bound to localhost:8501.
+# Start the Streamlit UI, bound to localhost:8501.
 #   scripts/run_ui.sh            -> offline test data (no Google calls)
 #   scripts/run_ui.sh google     -> real Google Maps API (uses .env key, costs money)
-# Open from the Lenovo through an SSH tunnel:  ssh -N -L 8501:localhost:8501 hp
+# Open http://localhost:8501 (from another machine: ssh -N -L 8501:localhost:8501 <server>)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 MODE="${1:-fixture}"
